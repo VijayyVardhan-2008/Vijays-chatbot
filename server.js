@@ -7,8 +7,6 @@ const multer = require("multer");
 const fs = require("fs");
 const os = require("os");
 
-const { GoogleGenAI } = require("@google/genai");
-
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -18,12 +16,12 @@ const PORT = process.env.PORT || 3000;
 
 console.log("");
 console.log("========================================");
-console.log("       VIJAY'S CHATBOT + Cortex");
+console.log("       Cortex'S CHATBOT + Cortex");
 console.log("========================================");
 
 console.log(
-    "MISTRAL API:",
-    process.env.MISTRAL_API_KEY ? "✅ Loaded" : "❌ Missing"
+    "Requesty API:",
+    (process.env.REQUESTY_API_KEY && process.env.REQUESTY_MODEL) ? "✅ Loaded" : "❌ Missing key/model"
 );
 
 console.log(
@@ -101,16 +99,6 @@ app.get("/manifest.json", (req, res) => {
 });
 
 // =========================================================
-// MISTRAL
-// =========================================================
-
-const MISTRAL = process.env.MISTRAL_API_KEY
-    ? new GoogleGenAI({
-        apiKey: process.env.MISTRAL_API_KEY
-    })
-    : null;
-
-// =========================================================
 // FILE UPLOAD
 // =========================================================
 
@@ -118,11 +106,11 @@ const upload = multer({
 
     dest: path.join(
         os.tmpdir(),
-        "vijays-chatbot"
+        "Cortexs-chatbot"
     ),
 
     limits: {
-        fileSize: 100 * 1024 * 1024
+        fileSize: 10 * 1024 * 1024
     }
 });
 
@@ -187,93 +175,6 @@ function formatCortexSSML(text) {
     );
 }
 
-// =========================================================
-// MISTRAL CHAT
-// =========================================================
-
-async function askMISTRAL(
-    message,
-    history,
-    attachments = []
-) {
-
-    if (!MISTRAL) {
-        throw new Error(
-            "MISTRAL_API_KEY is missing."
-        );
-    }
-
-    const contents = [];
-
-    for (const item of cleanHistory(history)) {
-
-        contents.push({
-
-            role:
-                item.role === "assistant"
-                    ? "model"
-                    : "user",
-
-            parts: [
-                {
-                    text: item.content
-                }
-            ]
-        });
-    }
-
-    const currentParts = [];
-
-    if (message) {
-
-        currentParts.push({
-            text: message
-        });
-    }
-
-    for (const attachment of attachments) {
-
-        if (
-            attachment &&
-            attachment.fileUri &&
-            attachment.mimeType
-        ) {
-
-            currentParts.push({
-
-                fileData: {
-
-                    fileUri:
-                        attachment.fileUri,
-
-                    mimeType:
-                        attachment.mimeType
-                }
-            });
-        }
-    }
-
-    contents.push({
-
-        role: "user",
-
-        parts: currentParts
-    });
-
-    const response =
-        await MISTRAL.models.generateContent({
-
-            model:
-                "mistral-small-latest",
-
-            contents
-        });
-
-    return (
-        response.text ||
-        "MISTRAL returned no response."
-    );
-}
 
 // =========================================================
 // GROQ CHAT
@@ -386,10 +287,10 @@ async function askOpenRouter(
                     `Bearer ${process.env.OPENROUTER_API_KEY}`,
 
                 "HTTP-Referer":
-                    "https://vijays-chatbot.onrender.com",
+                    "https://Cortexs-chatbot.onrender.com",
 
                 "X-Title":
-                    "Vijay's Chatbot"
+                    "Cortex's Chatbot"
             },
 
             body: JSON.stringify({
@@ -423,6 +324,41 @@ async function askOpenRouter(
 // 🔥 ELEVENLABS Cortex VOICE
 // =========================================================
 
+async function askRequesty(message, history, attachments = []) {
+    if (!process.env.REQUESTY_API_KEY) throw new Error("REQUESTY_API_KEY is missing. Add your Requesty key to .env.");
+    if (!process.env.REQUESTY_MODEL) throw new Error("REQUESTY_MODEL is missing. Add a model ID from Requesty to .env.");
+
+    const messages = historyForOpenAIStyle(history);
+    let userContent = message || "Please analyze the attached file.";
+    if (attachments.length) {
+        const content = [{ type: "text", text: userContent }];
+        for (const attachment of attachments) {
+            if (!attachment.dataUrl) throw new Error(`Attachment data is missing for ${attachment.name || "a file"}. Please attach it again.`);
+            if (attachment.mimeType === "application/pdf") {
+                content.push({ type: "input_file", filename: attachment.name || "document.pdf", mime_type: attachment.mimeType, file_data: attachment.dataUrl });
+            } else if (attachment.mimeType?.startsWith("image/")) {
+                content.push({ type: "image_url", image_url: { url: attachment.dataUrl } });
+            } else {
+                throw new Error("Requesty attachments currently support PDFs and images.");
+            }
+        }
+        userContent = content;
+    }
+
+    messages.push({ role: "user", content: userContent });
+    const response = await fetch("https://router.requesty.ai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${process.env.REQUESTY_API_KEY}`,
+            "X-Title": "Cortex Chatbot"
+        },
+        body: JSON.stringify({ model: process.env.REQUESTY_MODEL, messages, temperature: 0.7 })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error?.message || data.message || "Requesty API request failed.");
+    return data.choices?.[0]?.message?.content || "Requesty returned no response.";
+}
 app.post("/speak", async (req, res) => {
 
     try {
@@ -561,114 +497,29 @@ app.post("/speak", async (req, res) => {
 // FILE UPLOAD
 // =========================================================
 
-app.post(
-    "/upload",
-    upload.single("file"),
-    async (req, res) => {
+app.post("/upload", upload.single("file"), (req, res) => {
+    if (!req.file) return res.status(400).json({ error: "No file was uploaded." });
 
-        let uploadedPath = null;
-
-        try {
-
-            if (!req.file) {
-
-                return res.status(400).json({
-
-                    error:
-                        "No file was uploaded."
-                });
-            }
-
-            uploadedPath =
-                req.file.path;
-
-            const mimeType =
-                req.file.mimetype;
-
-            const originalName =
-                req.file.originalname;
-
-            console.log("");
-            console.log(
-                "📎 FILE UPLOAD:",
-                originalName
-            );
-
-            if (!MISTRAL) {
-
-                throw new Error(
-                    "MISTRAL API is not configured."
-                );
-            }
-
-            const uploaded =
-                await MISTRAL.files.upload({
-
-                    file:
-                        uploadedPath,
-
-                    config: {
-                        mimeType:
-                            mimeType
-                    }
-                });
-
-            try {
-
-                fs.unlinkSync(
-                    uploadedPath
-                );
-
-            } catch {}
-
-            return res.json({
-
-                success: true,
-
-                name:
-                    originalName,
-
-                mimeType:
-                    mimeType,
-
-                size:
-                    req.file.size,
-
-                fileUri:
-                    uploaded.uri,
-
-                fileName:
-                    uploaded.name
-            });
-
-        } catch (error) {
-
-            console.error(
-                "❌ Upload error:",
-                error
-            );
-
-            if (uploadedPath) {
-
-                try {
-
-                    fs.unlinkSync(
-                        uploadedPath
-                    );
-
-                } catch {}
-            }
-
-            return res.status(500).json({
-
-                error:
-                    error.message ||
-                    "File upload failed."
-            });
+    const { mimetype, originalname, size, path: uploadedPath } = req.file;
+    try {
+        if (mimetype !== "application/pdf" && !mimetype.startsWith("image/")) {
+            return res.status(415).json({ error: "Requesty attachments currently support PDFs and images." });
         }
+        const base64 = fs.readFileSync(uploadedPath).toString("base64");
+        return res.json({
+            success: true,
+            name: originalname,
+            mimeType: mimetype,
+            size,
+            dataUrl: `data:${mimetype};base64,${base64}`
+        });
+    } catch (error) {
+        console.error("Upload error:", error.message);
+        return res.status(500).json({ error: error.message || "File upload failed." });
+    } finally {
+        try { fs.unlinkSync(uploadedPath); } catch {}
     }
-);
-
+});
 // =========================================================
 // CHAT ENDPOINT
 // =========================================================
@@ -702,24 +553,12 @@ app.post(
             }
 
             const selectedProvider =
-                provider || "MISTRAL";
+                provider || "requesty";
 
             let reply;
 
-            // -------------------------
-            // MISTRAL
-            // -------------------------
-
-            if (
-                selectedProvider === "MISTRAL"
-            ) {
-
-                reply =
-                    await askMISTRAL(
-                        message || "",
-                        history,
-                        attachments
-                    );
+            if (selectedProvider === "requesty") {
+                reply = await askRequesty(message || "", history, attachments);
             }
 
             // -------------------------
@@ -777,6 +616,12 @@ app.post(
             }
 
             // -------------------------
+            // -------------------------
+            // REQUESTY
+            // -------------------------
+            else if (selectedProvider === "requesty") {
+                reply = await askRequesty(message || "", history, attachments);
+            }
             // UNKNOWN PROVIDER
             // -------------------------
 
@@ -858,7 +703,7 @@ app.post("/alexa", async (req, res) => {
         ) {
 
             const welcomeMsg =
-                "Online and operational, Vijay. How can I assist you today?";
+                "Online and operational, Cortex. How can I assist you today?";
 
             return res.json({
 
@@ -932,16 +777,14 @@ app.post("/alexa", async (req, res) => {
             );
 
             let aiReply =
-                `I am processing your request about ${userQuery}, Vijay.`;
+                `I am processing your request about ${userQuery}, Cortex.`;
 
             try {
 
-                aiReply =
-                    await askMISTRAL(
-                        userQuery,
-                        [],
-                        []
-                    );
+                aiReply = await askRequesty(
+                    userQuery,
+                    []
+                );
 
             } catch (aiErr) {
 
@@ -951,7 +794,7 @@ app.post("/alexa", async (req, res) => {
                 );
 
                 aiReply =
-                    "Systems nominal, Vijay. I am ready for your next command.";
+                    "Systems nominal, Cortex. I am ready for your next command.";
             }
 
             return res.json({
@@ -1009,7 +852,7 @@ app.post("/alexa", async (req, res) => {
 
                     ssml:
                         formatCortexSSML(
-                            "I am listening, Vijay."
+                            "I am listening, Cortex."
                         )
                 },
 
@@ -1037,7 +880,7 @@ app.post("/alexa", async (req, res) => {
 
                     ssml:
                         formatCortexSSML(
-                            "Core systems operational, Vijay."
+                            "Core systems operational, Cortex."
                         )
                 },
 
@@ -1057,7 +900,7 @@ app.get("/test", (req, res) => {
     res.json({
 
         status:
-            "Vijay's Chatbot is online",
+            "Cortex's Chatbot is online",
 
         Cortex:
             process.env.ELEVENLABS_API_KEY
@@ -1088,11 +931,11 @@ app.listen(
         );
 
         console.log(
-            "🤖 Vijay's Chatbot: ONLINE"
+            "🤖 Cortex's Chatbot: ONLINE"
         );
 
         console.log(
-            "🧠 MISTRAL: READY"
+            "🧠 Requesty: READY"
         );
 
         console.log(

@@ -11,7 +11,7 @@
     content="width=device-width, initial-scale=1.0"
 >
 
-<title>Vijay's Chatbot</title>
+<title>Cortex</title>
 
 <style>
 
@@ -1139,12 +1139,87 @@ body.dark-mode .user-avatar {
     }
 }
 
+
+/* =========================================================
+   SUPABASE AUTH GATE
+========================================================= */
+.auth-gate {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(8, 12, 24, .94);
+    color: #f8fafc;
+}
+.auth-card {
+    width: 100%;
+    max-width: 410px;
+    padding: 34px;
+    border: 1px solid #334155;
+    border-radius: 18px;
+    background: #111827;
+    box-shadow: 0 24px 80px rgba(0,0,0,.4);
+}
+.auth-card h1 { margin: 0 0 8px; letter-spacing: 5px; text-align: center; }
+.auth-subtitle { margin: 0 0 25px; color: #9ca3af; text-align: center; }
+.auth-card label { display:block; margin: 13px 0 6px; font-size: 13px; color:#cbd5e1; }
+.auth-card input {
+    width:100%; padding:13px 14px; border:1px solid #374151;
+    border-radius:9px; outline:none; background:#1f2937; color:#fff;
+}
+.auth-card input:focus { border-color:#6385ff; }
+.auth-primary {
+    width:100%; margin-top:18px; padding:13px; border:0; border-radius:9px;
+    background:#4f6ef7; color:white; font-weight:650; cursor:pointer;
+}
+.auth-secondary {
+    width:100%; margin-top:10px; padding:12px; border:1px solid #374151;
+    border-radius:9px; background:transparent; color:#e5e7eb; cursor:pointer;
+}
+.auth-switch { margin:18px 0 0; color:#9ca3af; text-align:center; font-size:13px; }
+.auth-switch button { border:0; background:none; color:#93a8ff; cursor:pointer; }
+.auth-message { min-height:20px; margin-top:12px; color:#fbbf24; font-size:13px; text-align:center; }
+.auth-logout {
+    width:100%; padding:9px 12px; border:1px solid var(--border);
+    border-radius:9px; background:var(--card-bg); color:var(--text); cursor:pointer;
+}
+
 </style>
 
 </head>
 
 
 <body>
+
+
+<!-- Supabase login/signup gate: the chatbot is shown only after login -->
+<div class="auth-gate" id="authGate">
+    <div class="auth-card">
+        <h1>CORTEX</h1>
+        <p class="auth-subtitle" id="authSubtitle">Sign in to continue to your AI workspace</p>
+
+        <form id="authForm">
+            <label for="authEmail">Email address</label>
+            <input id="authEmail" type="email" autocomplete="email" required placeholder="you@example.com">
+
+            <label for="authPassword">Password</label>
+            <input id="authPassword" type="password" autocomplete="current-password" minlength="6" required placeholder="At least 6 characters">
+
+            <button class="auth-primary" id="authSubmit" type="submit">Sign in</button>
+        </form>
+
+        <button class="auth-secondary" id="googleAuthButton" type="button">Continue with google</button>
+        <p class="auth-switch">
+            <span id="authSwitchText">New to Cortex?</span>
+            <button id="authSwitchButton" type="button">Create an account</button>
+        </p>
+        <div class="auth-message" id="authMessage" role="status" aria-live="polite"></div>
+    </div>
+</div>
+
 
 <!-- Sidebar Overlay for Mobile -->
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
@@ -1162,7 +1237,7 @@ body.dark-mode .user-avatar {
         </div>
 
         <div class="brand-name">
-            Vijay's Chatbot
+            Cortex
         </div>
 
     </div>
@@ -1216,23 +1291,16 @@ body.dark-mode .user-avatar {
 
         <div class="profile">
 
-            <div class="avatar">
-                V
-            </div>
+            <div class="avatar" id="accountAvatar">U</div>
 
-            <div>
-
-                <div class="profile-name">
-                    Vijay
-                </div>
-
-                <div class="profile-status">
-                    Chatbot ready
-                </div>
-
+            <div style="min-width:0; flex:1;">
+                <div class="profile-name" id="accountEmail">Not signed in</div>
+                <div class="profile-status">Cortex account</div>
             </div>
 
         </div>
+
+        <button class="auth-logout" id="logoutButton" type="button">Sign out</button>
 
     </div>
 
@@ -1254,7 +1322,7 @@ body.dark-mode .user-avatar {
         <div>
 
             <div class="top-title">
-                Vijay's Chatbot
+                Cortex
             </div>
 
             <div class="top-subtitle">
@@ -1291,7 +1359,7 @@ body.dark-mode .user-avatar {
                 </div>
 
                 <h1>
-                    Hi, I'm Vijay's Chatbot
+                    Hi, I'm Cortex
                 </h1>
 
                 <p>
@@ -1411,16 +1479,15 @@ body.dark-mode .user-avatar {
 
                     <select id="aiSelect">
 
-                        <option value="MISTRAL">
-                            MISTRAL
-                        </option>
-
                         <option value="groq">
                             Groq
                         </option>
 
                         <option value="openrouter">
                             OpenRouter
+                        </option>
+                        <option value="requesty" selected>
+                            Requesty
                         </option>
 
                     </select>
@@ -1432,7 +1499,7 @@ body.dark-mode .user-avatar {
 
                 <textarea
                     id="message"
-                    placeholder="Message MISTRAL..."
+                    placeholder="Message Requesty..."
                     rows="1"
                     autocomplete="off"
                 ></textarea>
@@ -1519,14 +1586,165 @@ body.dark-mode .user-avatar {
 </main>
 
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script src="js/supabase.js"></script>
+
+<script>
+/* Supabase settings are shared with login.html through js/supabase.js. */
+let cortexSession = null;
+let authMode = "login";
+
+const authGate = document.getElementById("authGate");
+const authForm = document.getElementById("authForm");
+const authEmail = document.getElementById("authEmail");
+const authPassword = document.getElementById("authPassword");
+const authSubmit = document.getElementById("authSubmit");
+const authMessage = document.getElementById("authMessage");
+const authSubtitle = document.getElementById("authSubtitle");
+const authSwitchText = document.getElementById("authSwitchText");
+const authSwitchButton = document.getElementById("authSwitchButton");
+const googleAuthButton = document.getElementById("googleAuthButton");
+const logoutButton = document.getElementById("logoutButton");
+
+function setAuthMessage(message) {
+    authMessage.textContent = message || "";
+}
+
+function setAuthMode(mode) {
+    authMode = mode;
+    const signingUp = mode === "signup";
+    authSubmit.textContent = signingUp ? "Create account" : "Sign in";
+    authSubtitle.textContent = signingUp
+        ? "Create your personal Cortex account"
+        : "Sign in to continue to your AI workspace";
+    authPassword.autocomplete = signingUp ? "new-password" : "current-password";
+    authSwitchText.textContent = signingUp ? "Already have an account?" : "New to Cortex?";
+    authSwitchButton.textContent = signingUp ? "Sign in" : "Create an account";
+    setAuthMessage("");
+}
+
+authSwitchButton.addEventListener("click", () => {
+    setAuthMode(authMode === "login" ? "signup" : "login");
+});
+
+authForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const email = authEmail.value.trim();
+    const password = authPassword.value;
+
+    if (!email || !password) {
+        setAuthMessage("Enter your email and password.");
+        return;
+    }
+
+    authSubmit.disabled = true;
+    authSubmit.textContent = "Please wait...";
+    setAuthMessage("");
+
+    try {
+        if (authMode === "signup") {
+            const { data, error } = await supabaseClient.auth.signUp({
+                email,
+                password,
+                options: {
+                    emailRedirectTo: window.location.origin
+                }
+            });
+            if (error) throw error;
+
+            if (data.session) {
+                setAuthMessage("Account created successfully.");
+            } else {
+                authPassword.value = "";
+                setAuthMode("login");
+                setAuthMessage("Account created. Check your email to confirm, then sign in.");
+            }
+        } else {
+            const { error } = await supabaseClient.auth.signInWithPassword({
+                email,
+                password
+            });
+            if (error) throw error;
+        }
+    } catch (error) {
+        setAuthMessage(error.message || "Authentication failed.");
+    } finally {
+        authSubmit.disabled = false;
+        authSubmit.textContent = authMode === "signup" ? "Create account" : "Sign in";
+    }
+});
+
+googleAuthButton.addEventListener("click", async () => {
+    setAuthMessage("");
+    googleAuthButton.disabled = true;
+
+    try {
+        const { error } = await supabaseClient.auth.signInWithOAuth({
+            provider: "google",
+            options: { redirectTo: window.location.origin }
+        });
+        if (error) throw error;
+    } catch (error) {
+        setAuthMessage(error.message || "Google sign-in could not be started.");
+        googleAuthButton.disabled = false;
+    }
+});
+
+logoutButton.addEventListener("click", async () => {
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) console.error("Supabase sign-out error:", error);
+});
+
+async function getCortexAccessToken() {
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error || !data.session) {
+        throw new Error("Your session has expired. Please sign in again.");
+    }
+    cortexSession = data.session;
+    return cortexSession.access_token;
+}
+
+supabaseClient.auth.onAuthStateChange((event, session) => {
+    cortexSession = session;
+    if (session) {
+        authGate.style.display = "none";
+        const email = session.user.email || "Cortex user";
+        document.getElementById("accountEmail").textContent = email;
+        document.getElementById("accountAvatar").textContent = email.charAt(0).toUpperCase();
+    } else {
+        authGate.style.display = "flex";
+        document.getElementById("accountEmail").textContent = "Not signed in";
+        document.getElementById("accountAvatar").textContent = "U";
+    }
+});
+
+(async function initializeCortexAuth() {
+    try {
+        const { data, error } = await supabaseClient.auth.getSession();
+        if (error) throw error;
+        cortexSession = data.session;
+        if (cortexSession) {
+            authGate.style.display = "none";
+            const email = cortexSession.user.email || "Cortex user";
+            document.getElementById("accountEmail").textContent = email;
+            document.getElementById("accountAvatar").textContent = email.charAt(0).toUpperCase();
+        } else {
+            authGate.style.display = "flex";
+        }
+    } catch (error) {
+        setAuthMessage("Supabase setup error: " + error.message);
+    }
+})();
+</script>
+
 <script>
 
 /* =========================================================
    CONFIG
 ========================================================= */
 
-const API_URL =
-    "https://vijays-chatbot.onrender.com";
+const API_URL = window.location.origin;
 
 
 /* =========================================================
@@ -1550,8 +1768,8 @@ async function speakCortex(text) {
                     method: "POST",
 
                     headers: {
-                        "Content-Type":
-                            "application/json"
+                        "Content-Type": "application/json",
+                        "Authorization": `Bearer ${await getCortexAccessToken()}`
                     },
 
                     body:
@@ -1730,7 +1948,7 @@ if (CortexVoiceTest) {
         () => {
 
             speakCortex(
-                "Yes, Vijay. I am online."
+                "Yes, Cortex. I am online."
             );
 
         }
@@ -1745,14 +1963,13 @@ if (CortexVoiceTest) {
 
 const aiNames = {
 
-    MISTRAL:
-        "MISTRAL",
-
     groq:
         "Groq",
 
     openrouter:
-        "OpenRouter"
+        "OpenRouter",
+    requesty:
+        "Requesty"
 
 };
 
@@ -1878,6 +2095,10 @@ async function uploadFile(file) {
 
                     method: "POST",
 
+                    headers: {
+                        "Authorization": `Bearer ${await getCortexAccessToken()}`
+                    },
+
                     body: formData
 
                 }
@@ -1908,12 +2129,8 @@ async function uploadFile(file) {
 
             size:
                 data.size,
-
-            fileUri:
-                data.fileUri,
-
-            fileName:
-                data.fileName
+            dataUrl:
+                data.dataUrl
 
         });
 
@@ -2676,7 +2893,7 @@ function newChat() {
             </div>
 
             <h1>
-                Hi, I'm Vijay's Chatbot
+                Hi, I'm Cortex
             </h1>
 
             <p>
@@ -3180,8 +3397,8 @@ form.addEventListener(
 
                         headers: {
 
-                            "Content-Type":
-                                "application/json"
+                            "Content-Type": "application/json",
+                            "Authorization": `Bearer ${await getCortexAccessToken()}`
 
                         },
 
@@ -3385,7 +3602,7 @@ if (searchInput) {
 ========================================================= */
 
 input.placeholder =
-    "Message MISTRAL...";
+    "Message Requesty...";
 
 
 autoResize();
