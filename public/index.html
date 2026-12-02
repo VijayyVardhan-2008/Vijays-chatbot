@@ -1682,7 +1682,7 @@ googleAuthButton.addEventListener("click", async () => {
     try {
         const { error } = await supabaseClient.auth.signInWithOAuth({
             provider: "google",
-            options: { redirectTo: "https://cortexs-chatbot.onrender.com" }
+            options: { redirectTo: "https://vijays-chatbot.onrender.com" }
         });
         if (error) throw error;
     } catch (error) {
