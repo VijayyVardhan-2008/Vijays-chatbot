@@ -151,6 +151,64 @@ function historyForOpenAIStyle(history) {
     }));
 }
 
+function withUserIdentity(messages, email, provider = "") {
+    const normalizedEmail =
+        typeof email === "string" ? email.trim().slice(0, 254) : "";
+    const instructions = [];
+
+    if (provider === "groq") {
+        instructions.push(
+            "Format replies for a chat screen using clean Markdown. Start with the direct answer, use short paragraphs, add a heading only when it helps, use lists for steps or several items, and put code in fenced code blocks. Avoid wall-of-text replies, excessive blank lines, and unnecessary tables. Keep the answer natural and concise."
+        );
+    }
+
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        instructions.push(
+            `The signed-in user's account email is ${JSON.stringify(normalizedEmail)}. If they ask who they are or which email they used to sign in, tell them this email. Do not guess other personal details.`
+        );
+    }
+
+    if (!instructions.length) {
+        return messages;
+    }
+
+    return [
+        {
+            role: "system",
+            content: instructions.join("\n\n")
+        },
+        ...messages
+    ];
+}
+
+async function getSignedInUserEmail(req) {
+    const authorization = req.get("authorization") || "";
+    const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+    if (!token || !supabaseUrl || !supabaseKey) return "";
+
+    try {
+        const response = await fetch(
+            `${supabaseUrl.replace(/\/$/, "")}/auth/v1/user`,
+            {
+                headers: {
+                    apikey: supabaseKey,
+                    Authorization: `Bearer ${token}`
+                }
+            }
+        );
+        if (!response.ok) return "";
+
+        const user = await response.json();
+        return typeof user.email === "string" ? user.email : "";
+    } catch (error) {
+        console.warn("Could not verify the signed-in user's email:", error.message);
+        return "";
+    }
+}
+
 // =========================================================
 // Cortex SSML
 // =========================================================
@@ -182,7 +240,8 @@ function formatCortexSSML(text) {
 
 async function askGroq(
     message,
-    history
+    history,
+    userEmail = ""
 ) {
 
     if (!process.env.GROQ_API_KEY) {
@@ -192,8 +251,11 @@ async function askGroq(
         );
     }
 
-    const messages =
-        historyForOpenAIStyle(history);
+    const messages = withUserIdentity(
+        historyForOpenAIStyle(history),
+        userEmail,
+        "groq"
+    );
 
     messages.push({
 
@@ -252,7 +314,8 @@ async function askGroq(
 
 async function askOpenRouter(
     message,
-    history
+    history,
+    userEmail = ""
 ) {
 
     if (!process.env.OPENROUTER_API_KEY) {
@@ -262,8 +325,10 @@ async function askOpenRouter(
         );
     }
 
-    const messages =
-        historyForOpenAIStyle(history);
+    const messages = withUserIdentity(
+        historyForOpenAIStyle(history),
+        userEmail
+    );
 
     messages.push({
 
@@ -324,11 +389,14 @@ async function askOpenRouter(
 // 🔥 ELEVENLABS Cortex VOICE
 // =========================================================
 
-async function askRequesty(message, history, attachments = []) {
+async function askRequesty(message, history, attachments = [], userEmail = "") {
     if (!process.env.REQUESTY_API_KEY) throw new Error("REQUESTY_API_KEY is missing. Add your Requesty key to .env.");
     if (!process.env.REQUESTY_MODEL) throw new Error("REQUESTY_MODEL is missing. Add a model ID from Requesty to .env.");
 
-    const messages = historyForOpenAIStyle(history);
+    const messages = withUserIdentity(
+        historyForOpenAIStyle(history),
+        userEmail
+    );
     let userContent = message || "Please analyze the attached file.";
     if (attachments.length) {
         const content = [{ type: "text", text: userContent }];
@@ -554,11 +622,12 @@ app.post(
 
             const selectedProvider =
                 provider || "requesty";
+            const userEmail = await getSignedInUserEmail(req);
 
             let reply;
 
             if (selectedProvider === "requesty") {
-                reply = await askRequesty(message || "", history, attachments);
+                reply = await askRequesty(message || "", history, attachments, userEmail);
             }
 
             // -------------------------
@@ -584,7 +653,8 @@ app.post(
                 reply =
                     await askGroq(
                         groqMessage,
-                        history
+                        history,
+                        userEmail
                     );
             }
 
@@ -611,7 +681,8 @@ app.post(
                 reply =
                     await askOpenRouter(
                         routerMessage,
-                        history
+                        history,
+                        userEmail
                     );
             }
 
@@ -620,7 +691,7 @@ app.post(
             // REQUESTY
             // -------------------------
             else if (selectedProvider === "requesty") {
-                reply = await askRequesty(message || "", history, attachments);
+                reply = await askRequesty(message || "", history, attachments, userEmail);
             }
             // UNKNOWN PROVIDER
             // -------------------------
