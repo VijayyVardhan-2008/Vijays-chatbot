@@ -4232,4 +4232,410 @@ function addTyping(provider) {
 
 
     row.className =
-        "mes
+        "message-row assistant";
+
+
+    row.id =
+        "typing-message";
+
+
+    row.innerHTML = `
+
+        <div class="message-avatar bot-avatar">
+            ✦
+        </div>
+
+        <div class="message-content">
+
+            <div class="message-name">
+                ${aiNames[provider] || "AI"}
+            </div>
+
+            <div class="message-text">
+
+                <div class="typing">
+
+                    <span></span>
+                    <span></span>
+                    <span></span>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    `;
+
+
+    chatInner.appendChild(
+        row
+    );
+
+
+    chat.scrollTop =
+        chat.scrollHeight;
+
+
+    return row;
+
+}
+
+
+/* =========================================================
+   SEND MESSAGE
+========================================================= */
+
+form.addEventListener(
+    "submit",
+    async function(event) {
+
+        event.preventDefault();
+
+
+        const message =
+            input.value.trim();
+
+
+        const provider =
+            aiSelect.value;
+
+
+        /*
+           Don't send empty messages
+           unless files are attached.
+        */
+
+        if (
+            !message &&
+            attachments.length === 0
+        ) {
+
+            return;
+
+        }
+
+
+        /*
+           Save attachments before
+           clearing them.
+        */
+
+        const sentAttachments =
+            [...attachments];
+
+
+        const attachmentNames =
+            sentAttachments.map(
+                file =>
+                    file.name
+            );
+
+        createChatForMessage(
+            message || "Attached files"
+        );
+
+
+        /* =================================================
+           SHOW USER MESSAGE
+        ================================================= */
+
+        addMessage(
+
+            message ||
+            "Attached file(s)",
+
+            "user",
+
+            null,
+
+            attachmentNames
+
+        );
+
+
+        /* =================================================
+           SAVE USER MESSAGE
+        ================================================= */
+
+        conversationHistory.push({
+
+            role:
+                "user",
+
+            content:
+                message ||
+                "[Attached file(s): " +
+                attachmentNames.join(
+                    ", "
+                ) +
+                "]"
+
+        });
+
+        persistActiveChat();
+
+
+        /* =================================================
+           TYPING
+        ================================================= */
+
+        const typing =
+            addTyping(
+                provider
+            );
+
+
+        /* =================================================
+           DISABLE
+        ================================================= */
+
+        sendButton.disabled =
+            true;
+
+        input.disabled =
+            true;
+
+
+        try {
+
+            /*
+               Send all previous messages.
+
+               The current user message is already
+               displayed and stored, but history sent
+               to the server excludes the duplicate.
+            */
+
+            const response =
+                await fetch(
+                    `${API_URL}/chat`,
+                    {
+
+                        method:
+                            "POST",
+
+                        headers: {
+
+                            "Content-Type": "application/json",
+                            "Authorization": `Bearer ${await getCortexAccessToken()}`
+
+                        },
+
+                        body:
+                            JSON.stringify({
+
+                                message,
+
+                                provider,
+
+                                history:
+                                    conversationHistory
+                                        .slice(
+                                            0,
+                                            -1
+                                        ),
+
+                                attachments:
+                                    sentAttachments
+
+                            })
+
+                    }
+                );
+
+
+            const data =
+                await response.json();
+
+
+            if (!response.ok) {
+
+                throw new Error(
+                    data.error ||
+                    "AI request failed."
+                );
+
+            }
+
+
+            /* =================================================
+               REMOVE TYPING
+            ================================================= */
+
+            if (typing) {
+
+                typing.remove();
+
+            }
+
+
+            /* =================================================
+               SHOW AI RESPONSE
+            ================================================= */
+
+            addMessage(
+
+                data.reply,
+
+                "assistant",
+
+                provider
+
+            );
+
+
+            /* =================================================
+               SAVE AI RESPONSE TO SHARED HISTORY
+            ================================================= */
+
+            conversationHistory.push({
+
+                role:
+                    "assistant",
+
+                content:
+                    data.reply,
+
+                provider
+
+            });
+
+            persistActiveChat();
+
+
+            /*
+               Files have been sent.
+               Don't send them again automatically.
+            */
+
+            attachments =
+                [];
+
+
+            const preview =
+                document.getElementById(
+                    "attachment-preview"
+                );
+
+
+            if (preview) {
+
+                preview.remove();
+
+            }
+
+        }
+
+        catch (error) {
+
+            console.error(
+                "❌ Chat error:",
+                error
+            );
+
+
+            if (typing) {
+
+                typing.remove();
+
+            }
+
+
+            addMessage(
+
+                "Error: " +
+                error.message,
+
+                "assistant",
+
+                provider
+
+            );
+
+        }
+
+
+        finally {
+
+            sendButton.disabled =
+                false;
+
+            input.disabled =
+                false;
+
+            input.value =
+                "";
+
+            autoResize();
+
+            input.focus();
+
+        }
+
+    }
+);
+
+
+/* =========================================================
+   SEARCH CHATS
+========================================================= */
+
+if (searchInput) {
+
+    searchInput.addEventListener(
+        "input",
+        function() {
+
+            const query =
+                searchInput.value
+                    .toLowerCase()
+                    .trim();
+
+
+            const items =
+                historyElement
+                    .querySelectorAll(
+                        ".history-item"
+                    );
+
+
+            items.forEach(
+                item => {
+
+                    item.style.display =
+                        item.textContent
+                            .toLowerCase()
+                            .includes(
+                                query
+                            )
+                            ? ""
+                            : "none";
+
+                }
+            );
+
+        }
+    );
+
+}
+
+
+/* =========================================================
+   STARTUP
+========================================================= */
+
+input.placeholder =
+    "Message Requesty...";
+
+
+autoResize();
+
+
+input.focus();
+
+</script>
+
+</body>
+
+</html>
